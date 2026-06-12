@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sentiment Analyzer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 1.25rem;
+      padding: 2.5rem;
+      max-width: 600px;
+      width: 100%;
+      box-shadow: 0 25px 50px rgba(0,0,0,0.4);
+    }
+    .header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 2rem; }
+    .logo {
+      width: 44px; height: 44px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      border-radius: 0.75rem;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.4rem;
+    }
+    h1 { font-size: 1.35rem; font-weight: 700; }
+    p.subtitle { font-size: 0.8rem; color: #64748b; margin-top: 0.15rem; }
+    textarea {
+      width: 100%;
+      background: #0f172a;
+      border: 1.5px solid #334155;
+      border-radius: 0.75rem;
+      padding: 1rem;
+      color: #e2e8f0;
+      font-size: 0.95rem;
+      resize: vertical;
+      min-height: 130px;
+      outline: none;
+      transition: border-color 0.2s;
+      font-family: inherit;
+    }
+    textarea:focus { border-color: #6366f1; }
+    textarea::placeholder { color: #475569; }
+    button {
+      width: 100%;
+      margin-top: 1rem;
+      padding: 0.85rem;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: #fff;
+      border: none;
+      border-radius: 0.75rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s;
+      font-family: inherit;
+    }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .result {
+      margin-top: 1.5rem;
+      background: #0f172a;
+      border: 1.5px solid #334155;
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+    }
+    .sentiment-label {
+      font-size: 1.6rem;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 0.5rem;
+    }
+    .positive { color: #4ade80; }
+    .negative { color: #f87171; }
+    .confidence {
+      text-align: center;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      margin-bottom: 1rem;
+    }
+    .bar-row { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+    .bar-label { width: 80px; font-size: 0.8rem; color: #94a3b8; }
+    .bar-track {
+      flex: 1;
+      background: #1e293b;
+      border-radius: 999px;
+      height: 8px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+    .bar-fill.pos { background: #4ade80; }
+    .bar-fill.neg { background: #f87171; }
+    .bar-pct { font-size: 0.8rem; color: #64748b; width: 42px; text-align: right; }
+    .error { color: #f87171; font-size: 0.85rem; margin-top: 1rem; text-align: center; }
+    .loading { text-align: center; color: #64748b; margin-top: 1rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div class="logo">🧠</div>
+      <div>
+        <h1>Sentiment Analyzer</h1>
+        <p class="subtitle">Bi-LSTM from Scratch · PyTorch · Trained on IMDb</p>
+      </div>
+    </div>
+
+    <textarea id="inputText" placeholder="Type or paste any text here…
+e.g. 'This movie was absolutely fantastic!'"></textarea>
+    <button id="analyzeBtn" onclick="analyze()">Analyze Sentiment</button>
+
+    <div id="error" class="error" style="display:none"></div>
+    <div id="loading" class="loading" style="display:none">Analyzing…</div>
+    <div id="result" class="result" style="display:none"></div>
+  </div>
+
+  <script>
+    const API = 'http://localhost:8000';
+
+    async function analyze() {
+      const text = document.getElementById('inputText').value.trim();
+      if (!text) return;
+
+      document.getElementById('error').style.display  = 'none';
+      document.getElementById('result').style.display = 'none';
+      document.getElementById('loading').style.display = 'block';
+      document.getElementById('analyzeBtn').disabled = true;
+
+      try {
+        const res = await fetch(`${API}/predict`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Request failed');
+        }
+
+        const data = await res.json();
+        renderResult(data);
+      } catch (e) {
+        document.getElementById('error').textContent = e.message;
+        document.getElementById('error').style.display = 'block';
+      } finally {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('analyzeBtn').disabled = false;
+      }
+    }
+
+    function renderResult(data) {
+      const isPos = data.sentiment === 'POSITIVE';
+      const posP  = (data.probabilities.POSITIVE * 100).toFixed(1);
+      const negP  = (data.probabilities.NEGATIVE * 100).toFixed(1);
+
+      document.getElementById('result').innerHTML = `
+        <div class="sentiment-label ${isPos ? 'positive' : 'negative'}">
+          ${isPos ? '😊 POSITIVE' : '😞 NEGATIVE'}
+        </div>
+        <div class="confidence">Confidence: ${(data.confidence * 100).toFixed(1)}%</div>
+        <div class="bar-row">
+          <span class="bar-label">Positive</span>
+          <div class="bar-track"><div class="bar-fill pos" style="width:${posP}%"></div></div>
+          <span class="bar-pct">${posP}%</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">Negative</span>
+          <div class="bar-track"><div class="bar-fill neg" style="width:${negP}%"></div></div>
+          <span class="bar-pct">${negP}%</span>
+        </div>
+      `;
+      document.getElementById('result').style.display = 'block';
+    }
+
+    document.getElementById('inputText').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.ctrlKey) analyze();
+    });
+  </script>
+</body>
+</html>
